@@ -108,10 +108,12 @@ export default function App() {
         {view === "gallery" && activeVault && (
           <div className="fade-up h-full">
             <Gallery
+              key={activeVault.id}
               vaultId={activeVault.id}
               label={activeVault.label}
               avatar={activeVault.avatar}
               onLock={goToWelcome}
+              onSwitchUser={tryUnlock}
             />
           </div>
         )}
