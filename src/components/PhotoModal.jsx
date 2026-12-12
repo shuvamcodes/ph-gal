@@ -18,6 +18,7 @@ function distanceBetween(a, b) {
 
 export default function PhotoModal({ photos, index, onClose, onDelete, onNavigate, onRename }) {
   const containerRef = useRef(null);
+  const zoomAreaRef = useRef(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -40,12 +41,40 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
   const photo = photos[index];
   const isVideo = photo?.type === "video";
 
+  // Lock background page scroll while the viewer is open
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
   useEffect(() => {
     setEditingName(false);
     setScale(1);
     setPosition({ x: 0, y: 0 });
     setSwipe({ x: 0, y: 0 });
   }, [index]);
+
+  // Mouse wheel zoom: attached natively so preventDefault() works (React wheel events are passive)
+  useEffect(() => {
+    const el = zoomAreaRef.current;
+    if (!el || isVideo) return;
+
+    function onWheel(e) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.2 : -0.2;
+      setScale((s) => {
+        const next = clamp(s + delta, MIN_SCALE, MAX_SCALE);
+        if (next === 1) setPosition({ x: 0, y: 0 });
+        return next;
+      });
+    }
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [isVideo, index]);
 
   useEffect(() => {
     if (!slideshowOn) return;
@@ -115,7 +144,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
     if (document.fullscreenElement) {
       document.exitFullscreen();
     } else {
-      containerRef.current?.requestFullscreen();
+      containerRef.current?.requestFullscreen?.();
     }
   }
 
@@ -134,17 +163,6 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
   function resetZoom() {
     setScale(1);
     setPosition({ x: 0, y: 0 });
-  }
-
-  function handleWheel(e) {
-    if (isVideo) return;
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.2 : -0.2;
-    setScale((s) => {
-      const next = clamp(s + delta, MIN_SCALE, MAX_SCALE);
-      if (next === 1) setPosition({ x: 0, y: 0 });
-      return next;
-    });
   }
 
   function handlePointerDown(e) {
@@ -293,6 +311,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
     >
       <div
         className="absolute top-0 left-0 right-0 flex items-center justify-between px-5 py-4 z-10"
+        style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}
         onClick={(e) => e.stopPropagation()}
       >
         <span className="text-sm text-gray-400">
@@ -300,8 +319,9 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
         </span>
 
         <div className="flex items-center gap-2">
+          {/* Zoom, slideshow and fullscreen controls are hidden on phones (pinch / double-tap handle zoom) */}
           {!isVideo && (
-            <div className="flex items-center gap-1 mr-2">
+            <div className="hidden sm:flex items-center gap-1 mr-2">
               <button
                 onClick={zoomOut}
                 className="w-9 h-9 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-sm transition"
@@ -328,21 +348,21 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
 
           <button
             onClick={() => setSlideshowOn((s) => !s)}
-            className="w-9 h-9 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-sm transition"
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-sm transition"
             title={slideshowOn ? "Pause slideshow (space)" : "Play slideshow (space)"}
           >
             {slideshowOn ? "⏸" : "▶"}
           </button>
           <button
             onClick={toggleFullscreen}
-            className="w-9 h-9 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-sm transition"
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-sm transition"
             title={isFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
           >
             {isFullscreen ? "⤡" : "⤢"}
           </button>
           <button
             onClick={onClose}
-            className="w-9 h-9 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-lg transition"
+            className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-lg transition"
             title="Close (Esc)"
           >
             ✕
@@ -378,6 +398,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
 
       <div
         className="scale-in max-w-full max-h-full flex flex-col items-center px-4"
+        style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
         onClick={(e) => e.stopPropagation()}
       >
         {isVideo ? (
@@ -388,11 +409,11 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
           />
         ) : (
           <div
+            ref={zoomAreaRef}
             className={`${
               scale > 1 ? "overflow-hidden" : ""
             } max-h-[75vh] max-w-full flex items-center justify-center`}
             style={{ touchAction: "none" }}
-            onWheel={handleWheel}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}

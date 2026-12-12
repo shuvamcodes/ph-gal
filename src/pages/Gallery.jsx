@@ -4,6 +4,8 @@ import {
   query,
   where,
   onSnapshot,
+  getDocs,
+  writeBatch,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -115,8 +117,36 @@ export default function Gallery({ vaultId, label, onLock }) {
   }
 
   async function handleDeleteFolder(folder) {
-    if (!confirm(`Delete folder "${folder.name}"? Photos inside won't be deleted automatically.`)) return;
-    await deleteDoc(doc(db, "folders", folder.id));
+    if (
+      !confirm(
+        `Delete folder "${folder.name}"? Its photos and subfolders will be moved up to the current folder.`
+      )
+    )
+      return;
+
+    // Move everything inside the deleted folder up one level so nothing is left unreachable
+    const [photoSnap, subfolderSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, "photos"),
+          where("vaultId", "==", vaultId),
+          where("folderId", "==", folder.id)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, "folders"),
+          where("vaultId", "==", vaultId),
+          where("parentId", "==", folder.id)
+        )
+      )
+    ]);
+
+    const batch = writeBatch(db);
+    photoSnap.docs.forEach((d) => batch.update(d.ref, { folderId: currentFolderId }));
+    subfolderSnap.docs.forEach((d) => batch.update(d.ref, { parentId: currentFolderId }));
+    batch.delete(doc(db, "folders", folder.id));
+    await batch.commit();
   }
 
   async function handleRenamePhoto(photo, newName) {
@@ -260,7 +290,7 @@ export default function Gallery({ vaultId, label, onLock }) {
             >
               Delete
             </button>
-          </div> 
+          </div>
         </div>
       )}
 
