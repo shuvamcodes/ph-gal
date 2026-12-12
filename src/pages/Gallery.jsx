@@ -260,7 +260,7 @@ export default function Gallery({ vaultId, label, onLock }) {
             >
               Delete
             </button>
-          </div>
+          </div> 
         </div>
       )}
 

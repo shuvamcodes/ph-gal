@@ -5,6 +5,8 @@ import { createBurnLink } from "../burnLinks.js";
 const SLIDESHOW_INTERVAL_MS = 4000;
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
+const SWIPE_THRESHOLD = 60;
+const SWIPE_CLOSE_THRESHOLD = 120;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -26,6 +28,9 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
 
+  const [swipe, setSwipe] = useState({ x: 0, y: 0 });
+  const [isSwiping, setIsSwiping] = useState(false);
+
   const activePointersRef = useRef(new Map());
   const pointerDownPosRef = useRef(null);
   const lastPointerRef = useRef({ x: 0, y: 0 });
@@ -39,6 +44,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
     setEditingName(false);
     setScale(1);
     setPosition({ x: 0, y: 0 });
+    setSwipe({ x: 0, y: 0 });
   }, [index]);
 
   useEffect(() => {
@@ -150,11 +156,15 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
       pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
       if (scale > 1) setIsDragging(true);
+      else setIsSwiping(true);
     } else if (activePointersRef.current.size === 2) {
       const pts = Array.from(activePointersRef.current.values());
       pinchStartDistRef.current = distanceBetween(pts[0], pts[1]);
       pinchStartScaleRef.current = scale;
+      pointerDownPosRef.current = null;
       setIsDragging(false);
+      setIsSwiping(false);
+      setSwipe({ x: 0, y: 0 });
     }
   }
 
@@ -171,11 +181,25 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
         setScale(next);
         if (next === 1) setPosition({ x: 0, y: 0 });
       }
-    } else if (activePointersRef.current.size === 1 && isDragging) {
-      const dx = e.clientX - lastPointerRef.current.x;
-      const dy = e.clientY - lastPointerRef.current.y;
-      lastPointerRef.current = { x: e.clientX, y: e.clientY };
-      setPosition((p) => ({ x: p.x + dx, y: p.y + dy }));
+    } else if (activePointersRef.current.size === 1) {
+      if (isDragging) {
+        const dx = e.clientX - lastPointerRef.current.x;
+        const dy = e.clientY - lastPointerRef.current.y;
+        lastPointerRef.current = { x: e.clientX, y: e.clientY };
+        setPosition((p) => ({ x: p.x + dx, y: p.y + dy }));
+      } else if (isSwiping && pointerDownPosRef.current) {
+        const dx = e.clientX - pointerDownPosRef.current.x;
+        const dy = e.clientY - pointerDownPosRef.current.y;
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          // horizontal swipe, with resistance at the first/last photo
+          const atEdge =
+            (dx > 0 && index === 0) || (dx < 0 && index === photos.length - 1);
+          setSwipe({ x: atEdge ? dx * 0.3 : dx, y: 0 });
+        } else {
+          // vertical swipe, downward only (swipe down to close)
+          setSwipe({ x: 0, y: Math.max(0, dy) });
+        }
+      }
     }
   }
 
@@ -191,8 +215,11 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
       setIsDragging(false);
 
       if (pointerDownPosRef.current) {
-        const dx = Math.abs(e.clientX - pointerDownPosRef.current.x);
-        const dy = Math.abs(e.clientY - pointerDownPosRef.current.y);
+        const rawDx = e.clientX - pointerDownPosRef.current.x;
+        const rawDy = e.clientY - pointerDownPosRef.current.y;
+        const dx = Math.abs(rawDx);
+        const dy = Math.abs(rawDy);
+
         if (dx < 6 && dy < 6) {
           // Treated as a tap/click, not a drag
           if (scale > 1) {
@@ -200,9 +227,18 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
           } else {
             setScale(2);
           }
+        } else if (isSwiping && scale === 1) {
+          if (dx > dy && dx > SWIPE_THRESHOLD) {
+            if (rawDx < 0) goNext();
+            else goPrev();
+          } else if (dy > dx && rawDy > SWIPE_CLOSE_THRESHOLD) {
+            onClose();
+          }
         }
       }
       pointerDownPosRef.current = null;
+      setIsSwiping(false);
+      setSwipe({ x: 0, y: 0 });
     }
   }
 
@@ -252,7 +288,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
   return createPortal(
     <div
       ref={containerRef}
-      className="fixed inset-0 bg-black/95 backdrop-blur-sm flex items-center justify-center z-50"
+      className="fixed inset-0 overflow-hidden bg-black/95 backdrop-blur-sm flex items-center justify-center z-50"
       onClick={onClose}
     >
       <div
@@ -320,7 +356,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
             e.stopPropagation();
             goPrev();
           }}
-          className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-white text-xl transition z-10"
+          className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-white text-xl transition z-10"
           title="Previous (←)"
         >
           ‹
@@ -333,7 +369,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
             e.stopPropagation();
             goNext();
           }}
-          className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-white text-xl transition z-10"
+          className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-white text-xl transition z-10"
           title="Next (→)"
         >
           ›
@@ -352,7 +388,9 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
           />
         ) : (
           <div
-            className="overflow-hidden max-h-[75vh] max-w-full flex items-center justify-center"
+            className={`${
+              scale > 1 ? "overflow-hidden" : ""
+            } max-h-[75vh] max-w-full flex items-center justify-center`}
             style={{ touchAction: "none" }}
             onWheel={handleWheel}
             onPointerDown={handlePointerDown}
@@ -366,8 +404,14 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
               draggable={false}
               className="rounded-2xl shadow-[0_0_60px_rgba(99,102,241,0.15)] max-h-[75vh] max-w-full object-contain select-none"
               style={{
-                transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
-                transition: isDragging ? "none" : "transform 0.15s ease-out",
+                transform: `translate(${position.x + swipe.x}px, ${
+                  position.y + swipe.y
+                }px) scale(${scale})`,
+                opacity: 1 - Math.min(swipe.y / 400, 0.5),
+                transition:
+                  isDragging || isSwiping
+                    ? "none"
+                    : "transform 0.25s ease-out, opacity 0.25s",
                 cursor: scale > 1 ? (isDragging ? "grabbing" : "grab") : "zoom-in"
               }}
             />
@@ -417,7 +461,7 @@ export default function PhotoModal({ photos, index, onClose, onDelete, onNavigat
               ? "Link copied!"
               : "Share (one-time)"}
           </button>
-          
+
           <button
             onClick={() => onDelete(photo)}
             className="px-4 py-2 rounded-xl bg-red-500/80 hover:bg-red-500 text-white text-sm transition"
