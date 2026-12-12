@@ -25,13 +25,30 @@ export default function App() {
       const { vault, decoy } = result;
       setActiveVault({
         id: decoy ? `${vault.id}__decoy` : vault.id,
-        label: vault.label
+        label: vault.label,
+        avatar: vault.avatar || null
       });
       setView("gallery");
       return true;
     }
 
     return false;
+  }
+
+  // Used by Settings: tapping a profile and typing that gallery's own password opens it directly
+  async function openVaultFromSettings(vault, typed) {
+    const isReal = typed === vault.password;
+    const isDecoy = !!vault.duressPassword && typed === vault.duressPassword;
+
+    if (!isReal && !isDecoy) return false;
+
+    setActiveVault({
+      id: isDecoy ? `${vault.id}__decoy` : vault.id,
+      label: vault.label,
+      avatar: vault.avatar || null
+    });
+    setView("gallery");
+    return true;
   }
 
   const goToWelcome = useCallback(() => {
@@ -84,7 +101,7 @@ export default function App() {
 
         {view === "settings" && (
           <div className="fade-up h-full">
-            <Settings onBack={goToWelcome} />
+            <Settings onBack={goToWelcome} onOpenVault={openVaultFromSettings} />
           </div>
         )}
 
@@ -93,6 +110,7 @@ export default function App() {
             <Gallery
               vaultId={activeVault.id}
               label={activeVault.label}
+              avatar={activeVault.avatar}
               onLock={goToWelcome}
             />
           </div>

@@ -20,9 +20,24 @@ import PhotoModal from "../components/PhotoModal.jsx";
 import UploadForm from "../components/UploadForm.jsx";
 import NewFolderModal from "../components/NewFolderModal.jsx";
 import Toast from "../components/Toast.jsx";
+import VaultAvatar from "../components/VaultAvatar.jsx";
 
-export default function Gallery({ vaultId, label, onLock }) {
+export default function Gallery({ vaultId, label, avatar, onLock }) {
   const isOnline = useOnlineStatus();
+  const [showAccount, setShowAccount] = useState(false);
+  const accountRef = useRef(null);
+
+  // Close the account popover when tapping anywhere outside it
+  useEffect(() => {
+    if (!showAccount) return;
+    function handleOutside(e) {
+      if (accountRef.current && !accountRef.current.contains(e.target)) {
+        setShowAccount(false);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
+  }, [showAccount]);
 
   const [path, setPath] = useState([]);
   const currentFolderId = path.length ? path[path.length - 1].id : null;
@@ -223,6 +238,47 @@ export default function Gallery({ vaultId, label, onLock }) {
           >
             Lock
           </button>
+
+          {/* Gmail-style account avatar: shows which gallery is open */}
+          <div className="relative" ref={accountRef}>
+            <button
+              onClick={() => setShowAccount((s) => !s)}
+              className="rounded-full active:scale-95 transition focus:outline-none"
+              title={label || "My Gallery"}
+            >
+              <VaultAvatar
+                id={vaultId}
+                label={label}
+                avatar={avatar}
+                sizeClass="w-9 h-9"
+                textClass="text-sm"
+              />
+            </button>
+
+            {showAccount && (
+              <>
+                <div className="scale-in absolute right-0 top-full mt-3 w-64 z-40 backdrop-blur-xl bg-[#101124]/95 border border-white/10 rounded-2xl p-5 flex flex-col items-center text-center shadow-2xl">
+                  <VaultAvatar
+                    id={vaultId}
+                    label={label}
+                    avatar={avatar}
+                    sizeClass="w-20 h-20"
+                    textClass="text-3xl"
+                  />
+                  <p className="text-white text-sm font-medium mt-3 truncate max-w-full">
+                    {label || "My Gallery"}
+                  </p>
+                  <p className="text-gray-500 text-xs mt-0.5">This gallery is open</p>
+                  <button
+                    onClick={onLock}
+                    className="mt-4 w-full px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-white text-sm transition"
+                  >
+                    Lock gallery
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 

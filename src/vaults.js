@@ -54,6 +54,11 @@ export async function setVaultPassword(vaultId, password) {
   await updateDoc(doc(db, "vaults", vaultId), { password });
 }
 
+// Saves a gallery's profile picture (a small cropped image as a data URL), or removes it when null.
+export async function setVaultAvatar(vaultId, avatar) {
+  await updateDoc(doc(db, "vaults", vaultId), { avatar: avatar || null });
+}
+
 export async function setVaultDuressPassword(vaultId, duressPassword) {
   await updateDoc(doc(db, "vaults", vaultId), {
     duressPassword: duressPassword || null

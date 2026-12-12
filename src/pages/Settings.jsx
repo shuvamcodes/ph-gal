@@ -1,27 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   listenToVaults,
   createVault,
   deleteVault,
   setVaultDuressPassword,
-  setVaultPassword
+  setVaultPassword,
+  setVaultAvatar
 } from "../vaults.js";
 import { ADMIN_WORD } from "../config.js";
-import { vaultSignatureColors } from "../utils/vaultSignature.js";
-
-function Avatar({ vault }) {
-  const { colorA, colorB } = vaultSignatureColors(vault.id);
-  const initial = (vault.label || "?").trim().charAt(0).toUpperCase();
-
-  return (
-    <div
-      className="w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl sm:text-4xl font-semibold text-white shadow-lg ring-2 ring-white/10"
-      style={{ background: `linear-gradient(135deg, ${colorA}, ${colorB})` }}
-    >
-      {initial}
-    </div>
-  );
-}
+import VaultAvatar from "../components/VaultAvatar.jsx";
+import AvatarCropModal from "../components/AvatarCropModal.jsx";
 
 function SecretRow({ title, value, onEdit }) {
   const [show, setShow] = useState(false);
@@ -127,10 +116,85 @@ function DuressField({ vault, allUsedWords }) {
   );
 }
 
-function ProfileCard({ vault, vaults, onDelete }) {
+// Appears when you tap a profile: type that gallery's password to open it directly
+function UnlockModal({ vault, onSubmit, onCancel }) {
+  const [value, setValue] = useState("");
+  const [wrong, setWrong] = useState(false);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (e.key === "Escape") onCancel();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onCancel]);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const trimmed = value.trim();
+    if (!trimmed) return;
+
+    const success = await onSubmit(trimmed);
+    if (!success) {
+      // wrong word: clear it, flash the field red, stay silent otherwise
+      setValue("");
+      setWrong(true);
+      setTimeout(() => setWrong(false), 700);
+      inputRef.current?.focus();
+    }
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center px-4"
+      onClick={onCancel}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="scale-in flex flex-col items-center"
+      >
+        <VaultAvatar
+          id={vault.id}
+          label={vault.label}
+          avatar={vault.avatar}
+          sizeClass="w-24 h-24"
+          textClass="text-4xl"
+        />
+        <p className="text-white text-base font-medium mt-4 mb-5">{vault.label}</p>
+        <input
+          ref={inputRef}
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck="false"
+          placeholder="Password"
+          className={`w-72 text-center px-5 py-3 rounded-xl bg-white/[0.06] border text-white text-lg tracking-wide outline-none focus:ring-2 backdrop-blur-xl transition ${
+            wrong
+              ? "border-red-400/70 ring-2 ring-red-400/60"
+              : "border-white/15 focus:ring-indigo-400"
+          }`}
+        />
+      </form>
+    </div>,
+    document.body
+  );
+}
+
+function ProfileCard({ vault, vaults, onDelete, onOpenVault }) {
   const [editingPw, setEditingPw] = useState(false);
   const [pwValue, setPwValue] = useState("");
   const [pwError, setPwError] = useState("");
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [pendingFile, setPendingFile] = useState(null);
+  const fileInputRef = useRef(null);
 
   const allUsedWords = vaults.flatMap((v) =>
     [v.password, v.duressPassword].filter(Boolean)
@@ -175,11 +239,58 @@ function ProfileCard({ vault, vaults, onDelete }) {
     setEditingPw(false);
   }
 
+  function handleFileChosen(e) {
+    const file = e.target.files?.[0];
+    if (file) setPendingFile(file);
+    e.target.value = ""; // allows choosing the same file again later
+  }
+
+  async function handleAvatarSaved(dataUrl) {
+    await setVaultAvatar(vault.id, dataUrl);
+    setPendingFile(null);
+  }
+
   return (
     <div className="backdrop-blur-xl bg-white/[0.03] border border-white/10 rounded-2xl p-4 flex flex-col items-center text-center gap-3 transition-all duration-200 sm:hover:bg-white/[0.06] sm:hover:border-indigo-400/40 sm:hover:-translate-y-0.5">
-      <Avatar vault={vault} />
+      {/* Profile picture: tap to open the gallery, camera badge to change the picture */}
+      <div className="relative">
+        <button
+          onClick={() => setShowUnlock(true)}
+          className="rounded-full active:scale-95 transition focus:outline-none"
+          title="Open this gallery"
+        >
+          <VaultAvatar
+            id={vault.id}
+            label={vault.label}
+            avatar={vault.avatar}
+            sizeClass="w-20 h-20 sm:w-24 sm:h-24"
+            textClass="text-3xl sm:text-4xl"
+          />
+        </button>
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white text-sm flex items-center justify-center ring-2 ring-[#0b0c1a] shadow transition"
+          title="Change profile picture"
+        >
+          📷
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleFileChosen}
+        />
+      </div>
 
-      <p className="text-white text-sm font-medium truncate w-full">{vault.label}</p>
+      <button
+        onClick={() => setShowUnlock(true)}
+        className="w-full min-w-0 focus:outline-none"
+        title="Open this gallery"
+      >
+        <p className="text-white text-sm font-medium truncate">{vault.label}</p>
+        <p className="text-[10px] text-gray-600 mt-0.5">Tap to open</p>
+      </button>
 
       {editingPw ? (
         <form onSubmit={handleSavePassword} className="w-full flex flex-col gap-2">
@@ -218,17 +329,43 @@ function ProfileCard({ vault, vaults, onDelete }) {
 
       <DuressField vault={vault} allUsedWords={allUsedWords} />
 
-      <button
-        onClick={() => onDelete(vault)}
-        className="text-xs text-gray-600 hover:text-red-400 transition"
-      >
-        Delete
-      </button>
+      <div className="flex items-center gap-4">
+        {vault.avatar && (
+          <button
+            onClick={() => setVaultAvatar(vault.id, null)}
+            className="text-xs text-gray-600 hover:text-gray-300 transition"
+          >
+            Remove photo
+          </button>
+        )}
+        <button
+          onClick={() => onDelete(vault)}
+          className="text-xs text-gray-600 hover:text-red-400 transition"
+        >
+          Delete
+        </button>
+      </div>
+
+      {showUnlock && (
+        <UnlockModal
+          vault={vault}
+          onSubmit={(typed) => onOpenVault(vault, typed)}
+          onCancel={() => setShowUnlock(false)}
+        />
+      )}
+
+      {pendingFile && (
+        <AvatarCropModal
+          file={pendingFile}
+          onSave={handleAvatarSaved}
+          onCancel={() => setPendingFile(null)}
+        />
+      )}
     </div>
   );
 }
 
-export default function Settings({ onBack }) {
+export default function Settings({ onBack, onOpenVault }) {
   const [vaults, setVaults] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [label, setLabel] = useState("");
@@ -365,6 +502,7 @@ export default function Settings({ onBack }) {
             vault={vault}
             vaults={vaults}
             onDelete={handleDelete}
+            onOpenVault={onOpenVault}
           />
         ))}
 
