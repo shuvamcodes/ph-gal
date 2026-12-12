@@ -6,6 +6,44 @@ import {
   setVaultDuressPassword
 } from "../vaults.js";
 import { ADMIN_WORD } from "../config.js";
+import { vaultSignatureColors } from "../utils/vaultSignature.js";
+
+function Avatar({ vault }) {
+  const { colorA, colorB } = vaultSignatureColors(vault.id);
+  const initial = (vault.label || "?").trim().charAt(0).toUpperCase();
+
+  return (
+    <div
+      className="w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl sm:text-4xl font-semibold text-white shadow-lg ring-2 ring-white/10"
+      style={{ background: `linear-gradient(135deg, ${colorA}, ${colorB})` }}
+    >
+      {initial}
+    </div>
+  );
+}
+
+function SecretRow({ title, value }) {
+  const [show, setShow] = useState(false);
+
+  return (
+    <div className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/10">
+      <div className="min-w-0 text-left">
+        <p className="text-[10px] uppercase tracking-wide text-gray-500">{title}</p>
+        <p className="text-sm text-gray-200 truncate">
+          {show ? value : "•".repeat(Math.min(value.length, 10))}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-gray-500 hover:text-white hover:bg-white/[0.08] text-sm transition"
+        title={show ? "Hide" : "Show"}
+      >
+        {show ? "🙈" : "👁"}
+      </button>
+    </div>
+  );
+}
 
 function DuressField({ vault, allUsedWords }) {
   const [editing, setEditing] = useState(false);
@@ -51,31 +89,59 @@ function DuressField({ vault, allUsedWords }) {
   }
 
   return (
-    <form onSubmit={handleSave} className="flex items-center gap-2 mt-1">
+    <form onSubmit={handleSave} className="w-full flex flex-col gap-2">
       <input
         autoFocus
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Duress word (leave blank to remove)"
-        className="text-xs bg-white/[0.06] border border-white/15 rounded-lg px-2 py-1 text-white outline-none focus:ring-2 focus:ring-indigo-400"
+        placeholder="Duress word (blank to remove)"
+        className="w-full text-xs bg-white/[0.06] border border-white/15 rounded-lg px-2 py-1.5 text-white outline-none focus:ring-2 focus:ring-indigo-400"
       />
-      <button type="submit" className="text-xs text-indigo-300 hover:text-indigo-200">
-        Save
-      </button>
-      <button
-        type="button"
-        onClick={() => setEditing(false)}
-        className="text-xs text-gray-500 hover:text-white"
-      >
-        Cancel
-      </button>
+      <div className="flex items-center justify-center gap-4">
+        <button type="submit" className="text-xs text-indigo-300 hover:text-indigo-200">
+          Save
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditing(false)}
+          className="text-xs text-gray-500 hover:text-white"
+        >
+          Cancel
+        </button>
+      </div>
       {error && <span className="text-xs text-red-400">{error}</span>}
     </form>
   );
 }
 
+function ProfileCard({ vault, allUsedWords, onDelete }) {
+  return (
+    <div className="backdrop-blur-xl bg-white/[0.03] border border-white/10 rounded-2xl p-4 flex flex-col items-center text-center gap-3 transition-all duration-200 sm:hover:bg-white/[0.06] sm:hover:border-indigo-400/40 sm:hover:-translate-y-0.5">
+      <Avatar vault={vault} />
+
+      <p className="text-white text-sm font-medium truncate w-full">{vault.label}</p>
+
+      <SecretRow title="Password" value={vault.password || ""} />
+
+      {vault.duressPassword && (
+        <SecretRow title="Duress word" value={vault.duressPassword} />
+      )}
+
+      <DuressField vault={vault} allUsedWords={allUsedWords} />
+
+      <button
+        onClick={() => onDelete(vault)}
+        className="text-xs text-gray-600 hover:text-red-400 transition"
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
+
 export default function Settings({ onBack }) {
   const [vaults, setVaults] = useState([]);
+  const [showForm, setShowForm] = useState(false);
   const [label, setLabel] = useState("");
   const [password, setPassword] = useState("");
   const [duressPassword, setDuressPassword] = useState("");
@@ -127,19 +193,23 @@ export default function Settings({ onBack }) {
     setLabel("");
     setPassword("");
     setDuressPassword("");
+    setShowForm(false);
   }
 
   async function handleDelete(vault) {
-    if (!confirm(`Delete gallery "${vault.label}"? Its photos will stay in the database but become unreachable.`)) return;
+    if (
+      !confirm(
+        `Delete gallery "${vault.label}"? Its photos will stay in the database but become unreachable.`
+      )
+    )
+      return;
     await deleteVault(vault.id);
   }
 
   return (
-    <div className="min-h-full max-w-2xl mx-auto px-6 py-8">
+    <div className="min-h-full max-w-5xl mx-auto px-4 sm:px-6 py-8">
       <header className="flex items-center justify-between mb-8">
-        <h1 className="text-xl font-semibold tracking-tight text-white">
-          Settings
-        </h1>
+        <h1 className="text-xl font-semibold tracking-tight text-white">Settings</h1>
         <button
           onClick={onBack}
           className="text-sm text-gray-400 hover:text-white transition"
@@ -148,84 +218,82 @@ export default function Settings({ onBack }) {
         </button>
       </header>
 
-      <form
-        onSubmit={handleCreate}
-        className="backdrop-blur-xl bg-white/[0.03] border border-white/10 rounded-2xl p-6 mb-8"
-      >
-        <h2 className="text-white text-sm font-medium mb-4">
-          Add a new gallery
-        </h2>
-
-        {error && (
-          <p className="text-red-400 text-sm mb-3">{error}</p>
-        )}
-
-        <input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder="Label (e.g. Family Photos)"
-          className="w-full mb-3 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-indigo-400 transition"
-        />
-        <input
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Secret word for this gallery"
-          className="w-full mb-3 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-indigo-400 transition"
-        />
-        <input
-          value={duressPassword}
-          onChange={(e) => setDuressPassword(e.target.value)}
-          placeholder="Duress word (optional) — opens an empty decoy instead"
-          className="w-full mb-4 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-indigo-400 transition"
-        />
-        <button
-          type="submit"
-          className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-medium transition"
+      {showForm && (
+        <form
+          onSubmit={handleCreate}
+          className="max-w-2xl backdrop-blur-xl bg-white/[0.03] border border-white/10 rounded-2xl p-6 mb-8"
         >
-          Create Gallery
-        </button>
-      </form>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-white text-sm font-medium">Add a new gallery</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setError("");
+              }}
+              className="text-xs text-gray-500 hover:text-white"
+            >
+              Close
+            </button>
+          </div>
 
-      <h2 className="text-white text-sm font-medium mb-3">
-        Existing galleries
-      </h2>
+          {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
 
-      {vaults.length === 0 && (
-        <p className="text-gray-600 text-sm">No galleries yet — create one above.</p>
+          <input
+            autoFocus
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="Label (e.g. Family Photos)"
+            className="w-full mb-3 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-indigo-400 transition"
+          />
+          <input
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Secret word for this gallery"
+            className="w-full mb-3 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-indigo-400 transition"
+          />
+          <input
+            value={duressPassword}
+            onChange={(e) => setDuressPassword(e.target.value)}
+            placeholder="Duress word (optional) — opens an empty decoy instead"
+            className="w-full mb-4 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-indigo-400 transition"
+          />
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-medium transition"
+          >
+            Create Gallery
+          </button>
+        </form>
       )}
 
-      <div className="space-y-3">
-        {vaults.map((vault) => (
-          <div
-            key={vault.id}
-            className="backdrop-blur-xl bg-white/[0.03] border border-white/10 rounded-xl px-4 py-3"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-white text-sm">{vault.label}</p>
-                <p className="text-gray-500 text-xs mt-0.5">
-                  word: <span className="text-gray-400">{vault.password}</span>
-                </p>
-                {vault.duressPassword && (
-                  <p className="text-gray-500 text-xs mt-0.5">
-                    duress word: <span className="text-gray-400">{vault.duressPassword}</span>
-                  </p>
-                )}
-              </div>
-              <button
-                onClick={() => handleDelete(vault)}
-                className="text-gray-500 hover:text-red-400 text-sm transition"
-              >
-                Delete
-              </button>
-            </div>
+      <h2 className="text-white text-sm font-medium mb-4">Galleries</h2>
 
-            <div className="mt-2">
-              <DuressField vault={vault} allUsedWords={allUsedWords} />
-            </div>
-          </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+        {vaults.map((vault) => (
+          <ProfileCard
+            key={vault.id}
+            vault={vault}
+            allUsedWords={allUsedWords}
+            onDelete={handleDelete}
+          />
         ))}
+
+        {/* Add tile, like "Add account" in Google's account chooser */}
+        <button
+          onClick={() => setShowForm(true)}
+          className="rounded-2xl border-2 border-dashed border-white/15 hover:border-indigo-400/50 hover:bg-white/[0.03] p-4 flex flex-col items-center justify-center gap-3 min-h-[200px] transition"
+        >
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center text-4xl text-gray-400">
+            +
+          </div>
+          <span className="text-sm text-gray-400">Add gallery</span>
+        </button>
       </div>
+
+      {vaults.length === 0 && (
+        <p className="text-gray-600 text-sm mt-6">No galleries yet — tap + to create one.</p>
+      )}
     </div>
   );
 }
