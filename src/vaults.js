@@ -49,6 +49,11 @@ export async function createVault(label, password, duressPassword) {
   });
 }
 
+// Changes a gallery's real password. Photos stay linked because they use the vault's id, not its password.
+export async function setVaultPassword(vaultId, password) {
+  await updateDoc(doc(db, "vaults", vaultId), { password });
+}
+
 export async function setVaultDuressPassword(vaultId, duressPassword) {
   await updateDoc(doc(db, "vaults", vaultId), {
     duressPassword: duressPassword || null

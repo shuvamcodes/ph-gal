@@ -3,7 +3,8 @@ import {
   listenToVaults,
   createVault,
   deleteVault,
-  setVaultDuressPassword
+  setVaultDuressPassword,
+  setVaultPassword
 } from "../vaults.js";
 import { ADMIN_WORD } from "../config.js";
 import { vaultSignatureColors } from "../utils/vaultSignature.js";
@@ -22,7 +23,7 @@ function Avatar({ vault }) {
   );
 }
 
-function SecretRow({ title, value }) {
+function SecretRow({ title, value, onEdit }) {
   const [show, setShow] = useState(false);
 
   return (
@@ -33,14 +34,26 @@ function SecretRow({ title, value }) {
           {show ? value : "•".repeat(Math.min(value.length, 10))}
         </p>
       </div>
-      <button
-        type="button"
-        onClick={() => setShow((s) => !s)}
-        className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-gray-500 hover:text-white hover:bg-white/[0.08] text-sm transition"
-        title={show ? "Hide" : "Show"}
-      >
-        {show ? "🙈" : "👁"}
-      </button>
+      <div className="shrink-0 flex items-center">
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="w-7 h-7 flex items-center justify-center rounded-full text-gray-500 hover:text-indigo-300 hover:bg-white/[0.08] text-sm transition"
+            title="Edit password"
+          >
+            ✎
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setShow((s) => !s)}
+          className="w-7 h-7 flex items-center justify-center rounded-full text-gray-500 hover:text-white hover:bg-white/[0.08] text-sm transition"
+          title={show ? "Hide" : "Show"}
+        >
+          {show ? "🙈" : "👁"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -114,14 +127,90 @@ function DuressField({ vault, allUsedWords }) {
   );
 }
 
-function ProfileCard({ vault, allUsedWords, onDelete }) {
+function ProfileCard({ vault, vaults, onDelete }) {
+  const [editingPw, setEditingPw] = useState(false);
+  const [pwValue, setPwValue] = useState("");
+  const [pwError, setPwError] = useState("");
+
+  const allUsedWords = vaults.flatMap((v) =>
+    [v.password, v.duressPassword].filter(Boolean)
+  );
+  const othersUsedWords = vaults
+    .filter((v) => v.id !== vault.id)
+    .flatMap((v) => [v.password, v.duressPassword].filter(Boolean));
+
+  function startEditPassword() {
+    setPwValue(vault.password || "");
+    setPwError("");
+    setEditingPw(true);
+  }
+
+  async function handleSavePassword(e) {
+    e.preventDefault();
+    setPwError("");
+    const trimmed = pwValue.trim();
+
+    if (!trimmed) {
+      setPwError("Password can't be empty.");
+      return;
+    }
+    if (trimmed === vault.password) {
+      setEditingPw(false);
+      return;
+    }
+    if (trimmed === ADMIN_WORD) {
+      setPwError("That word is reserved for Settings.");
+      return;
+    }
+    if (trimmed === vault.duressPassword) {
+      setPwError("Password can't match this gallery's duress word.");
+      return;
+    }
+    if (othersUsedWords.includes(trimmed)) {
+      setPwError("That word is already used by another gallery.");
+      return;
+    }
+
+    await setVaultPassword(vault.id, trimmed);
+    setEditingPw(false);
+  }
+
   return (
     <div className="backdrop-blur-xl bg-white/[0.03] border border-white/10 rounded-2xl p-4 flex flex-col items-center text-center gap-3 transition-all duration-200 sm:hover:bg-white/[0.06] sm:hover:border-indigo-400/40 sm:hover:-translate-y-0.5">
       <Avatar vault={vault} />
 
       <p className="text-white text-sm font-medium truncate w-full">{vault.label}</p>
 
-      <SecretRow title="Password" value={vault.password || ""} />
+      {editingPw ? (
+        <form onSubmit={handleSavePassword} className="w-full flex flex-col gap-2">
+          <input
+            autoFocus
+            value={pwValue}
+            onChange={(e) => setPwValue(e.target.value)}
+            placeholder="New password"
+            className="w-full text-sm bg-white/[0.06] border border-white/15 rounded-lg px-3 py-1.5 text-white outline-none focus:ring-2 focus:ring-indigo-400"
+          />
+          <div className="flex items-center justify-center gap-4">
+            <button type="submit" className="text-xs text-indigo-300 hover:text-indigo-200">
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingPw(false)}
+              className="text-xs text-gray-500 hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+          {pwError && <span className="text-xs text-red-400">{pwError}</span>}
+        </form>
+      ) : (
+        <SecretRow
+          title="Password"
+          value={vault.password || ""}
+          onEdit={startEditPassword}
+        />
+      )}
 
       {vault.duressPassword && (
         <SecretRow title="Duress word" value={vault.duressPassword} />
@@ -274,7 +363,7 @@ export default function Settings({ onBack }) {
           <ProfileCard
             key={vault.id}
             vault={vault}
-            allUsedWords={allUsedWords}
+            vaults={vaults}
             onDelete={handleDelete}
           />
         ))}
